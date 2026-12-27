@@ -1,30 +1,30 @@
 # flights-pipeline
 
-A small batch data pipeline in Python and SQL. It loads a year of flights out
-of New York City (336,776 flights, plus weather, airports, planes and
-airlines), cleans them, runs 19 data-quality checks, builds analysis tables
-and writes a findings report in which every number is computed from the data.
-
-It uses only the Python standard library and SQLite, so it runs anywhere
-Python 3.11+ does.
+A batch data pipeline in Python and SQL. It loads a year of flights out of
+New York City (336,776 flights, plus weather, airports, planes and airlines),
+cleans the data, runs 19 data-quality checks, builds analysis tables and
+writes a summary report from them. It uses only the Python standard library
+and SQLite.
 
 ```
-raw files ──► raw_* tables ──► stg_* tables ──► quality checks ──► fct_/dim_/mart_ tables ──► FINDINGS.md
-  (CSV)       exact copies      typed, cleaned      gate: errors stop     what analysts query     report
-              + checksums       bad values logged   the run here
+raw CSV -> raw_* tables -> stg_* tables -> quality checks -> fct_/dim_/mart_ tables -> FINDINGS.md
 ```
+
+A failing blocking check stops the run before the analysis tables are rebuilt.
 
 ## Run it
+
+Requires Python 3.11+.
 
 ```bash
 python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-flights-pipeline run          # about 10 seconds; writes warehouse.db and reports/FINDINGS.md
-flights-pipeline checks       # the data-quality results of the latest run
-pytest                        # 30 tests, about 10 seconds
+flights-pipeline run          # writes warehouse.db and reports/FINDINGS.md
+flights-pipeline checks       # data-quality results of the latest run
+pytest
 ```
 
-Then open `reports/FINDINGS.md`, or query the database:
+To query the database directly:
 
 ```bash
 python - <<'PY'
@@ -36,13 +36,12 @@ print(con.execute("""
 PY
 ```
 
-## What's in the data
+## Data
 
 The data is the public [nycflights13](https://github.com/tidyverse/nycflights13)
 dataset (CC0 license): every flight that left JFK, LaGuardia or Newark in
-2013, from the US Bureau of Transportation Statistics, with hourly weather
-and reference tables. The raw files are in `data/raw/` unchanged, except that
-`flights.csv` is gzipped to keep the repo small.
+2013, with hourly weather and reference tables. The raw files are in
+`data/raw/`, with `flights.csv` gzipped.
 
 ## Layout
 
@@ -59,20 +58,15 @@ and reference tables. The raw files are in `data/raw/` unchanged, except that
 | `tests/` | Small hand-made datasets with planted problems, plus one test on the full dataset. |
 | `HOW_IT_WORKS.md` | The design, the decisions and the trade-offs, in more detail. |
 
-## Things to try
+## Testing the quality gate
 
-- Break the data and watch the gate. Copy the raw files, add one duplicate
-  flight, and run against the copy:
+Add a duplicate flight to a copy of the raw data and run against it:
 
-  ```bash
-  mkdir -p /tmp/bad && cp data/raw/* /tmp/bad/
-  python -c "import gzip; p='/tmp/bad/flights.csv.gz'; l=gzip.open(p,'rt').read().splitlines(); gzip.open(p,'wt').write('\n'.join(l + [l[1]]) + '\n')"
-  flights-pipeline run --data /tmp/bad
-  ```
+```bash
+mkdir -p /tmp/bad && cp data/raw/* /tmp/bad/
+python -c "import gzip; p='/tmp/bad/flights.csv.gz'; l=gzip.open(p,'rt').read().splitlines(); gzip.open(p,'wt').write('\n'.join(l + [l[1]]) + '\n')"
+flights-pipeline run --data /tmp/bad
+```
 
-  The run stops on `flights_unique_key` and exits with code 2, and the marts
-  from the last good run are still there to query.
-- Add a check, for example "arrival delay matches arrival minus scheduled
-  arrival", and see how many flights fail it and why.
-- Add a mart: on-time rate per route, or per aircraft age group using
-  `dim_plane.year_built`.
+The run stops on `flights_unique_key` with exit code 2, and the tables from
+the last good run are left in place.
